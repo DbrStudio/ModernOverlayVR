@@ -11,8 +11,10 @@ for mode in openxr openvr both; do
     data="$tmp/$mode/EDMC/edmo-vr"
     mkdir -p "$data"
     echo '{}' > "$data/display.json"
-    "$root/install.sh" --backend "$mode" --prefix "$prefix" --plugins "$plugins"
+    ln -s /usr/bin/python3 "$tmp/$mode/python host"
+    "$root/install.sh" --python "$tmp/$mode/python host" --backend "$mode" --prefix "$prefix" --plugins "$plugins"
     test -f "$dest/load.py"
+    test "$(cat "$dest/renderer-python")" = "$tmp/$mode/python host"
     test "$(head -1 "$dest/backends")" = "$mode"
     test "$(tail -1 "$dest/backends")" = "$prefix/edmo_openvr"
     if [ "$mode" = openxr ]; then

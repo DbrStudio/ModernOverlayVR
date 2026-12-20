@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Existing release tag (e.g. v0.1.0)
+        description: Existing release tag (e.g. v0.2.0)
         required: true
         type: string
 
@@ -16,7 +16,7 @@ permissions:
 
 jobs:
   release:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     env:
       RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
     steps:
@@ -31,17 +31,35 @@ jobs:
           set -euo pipefail
           version=$(sed -n 's/^__version__ = "\([0-9.]*\)"$/\1/p' edmc/load.py)
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "$RELEASE_TAG" == "v$version" ]]
+          grep -Fqx "project(ModernOverlayVR VERSION $version LANGUAGES CXX)" CMakeLists.txt
+          grep -Fq "ModernOverlayVR-$RELEASE_TAG.zip" RELEASE_NOTES.md
           base="ModernOverlayVR-$RELEASE_TAG"
           git archive --format=zip --prefix="$base/" --output="$base.zip" HEAD
           unzip -tq "$base.zip"
-          for file in install.sh uninstall.sh edmc/load.py openvr/main.cpp openvr/managed.hpp \
+          for file in install.sh uninstall.sh README.md RELEASE_NOTES.md edmc/load.py openvr/main.cpp openvr/managed.hpp \
               third_party/openvr/headers/openvr.h third_party/openxr/include/openxr/openxr_loader_negotiation.h; do
             unzip -p "$base.zip" "$base/$file" | cmp - "$file"
           done
           sha256sum "$base.zip" > "$base.zip.sha256"
           sha256sum -c "$base.zip.sha256"
           hash=$(cut -d ' ' -f 1 "$base.zip.sha256")
-          printf 'Installer and source: `%s.zip`\n\nChoose `--backend openxr` (default), `--backend openvr` or `--backend both`.\n\nSHA-256: `%s`\n\n[VirusTotal hash lookup](https://www.virustotal.com/gui/file/%s)\n' "$base" "$hash" "$hash" > release-notes.md
+          cp RELEASE_NOTES.md release-notes.md
+          printf '\nSHA-256: `%s`\n\n[VirusTotal report for the release ZIP](https://www.virustotal.com/gui/file/%s)\n' "$hash" "$hash" >> release-notes.md
+
+      - name: Test the packaged installer and SteamVR build on Ubuntu 24.04
+        shell: bash
+        timeout-minutes: 15
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y cmake g++ nlohmann-json3-dev libglfw3-dev libgl-dev libvulkan-dev libgl1-mesa-dri xvfb xauth
+          base="ModernOverlayVR-$RELEASE_TAG"
+          unzip -q "$base.zip" -d "$RUNNER_TEMP"
+          cd "$RUNNER_TEMP/$base"
+          cmake -S . -B build-vr -DEDMO_BUILD_OPENXR=OFF -DEDMO_BUILD_OPENVR=ON -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-vr --parallel 2
+          LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a ctest --test-dir build-vr --output-on-failure
+          sh tests/install.sh
 
       - name: Scan release ZIP with VirusTotal
         shell: bash
@@ -52,6 +70,7 @@ jobs:
           set -euo pipefail
           : "${VT_API_KEY:?Set the VT_API_KEY repository secret before releasing}"
           zip="ModernOverlayVR-$RELEASE_TAG.zip"
+          sha256sum -c "$zip.sha256"
           api="https://www.virustotal.com/api/v3"
           vt=(curl --fail --silent --show-error --max-time 60 -H "x-apikey: $VT_API_KEY")
           analysis=$("${vt[@]}" -F "file=@$zip" "$api/files" | jq -er '.data.id | strings | select(length > 0) | @uri')
@@ -64,8 +83,14 @@ jobs:
               completed) ;;
               *) echo "::error::Unexpected VirusTotal status: $status"; exit 1 ;;
             esac
+            jq -e --arg sha "$(cut -d ' ' -f 1 "$zip.sha256")" --arg id "$analysis" \
+              '(.data.id | @uri) == $id and (.meta.file_info.sha256 == null or .meta.file_info.sha256 == $sha)' \
+              <<< "$report" >/dev/null || {
+              echo "::error::VirusTotal report does not match the release ZIP"
+              exit 1
+            }
             jq '.data.attributes.stats' <<< "$report"
-            if ! jq -e '.data.attributes.stats | .malicious == 0 and .suspicious == 0 and (.undetected + .harmless > 0)' <<< "$report" >/dev/null; then
+            if ! jq -e '.data.attributes.stats | .malicious == 0 and .suspicious == 0 and ([.undetected, .harmless] | all(type == "number" and . >= 0) and add > 0)' <<< "$report" >/dev/null; then
               echo "::error::VirusTotal reported detections or insufficient scan results"
               exit 1
             fi
@@ -80,5 +105,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           base="ModernOverlayVR-$RELEASE_TAG"
+          sha256sum -c "$base.zip.sha256"
           gh release create "$RELEASE_TAG" "$base.zip" "$base.zip.sha256" \
             --verify-tag --title "ModernOverlayVR $RELEASE_TAG" --notes-file release-notes.md

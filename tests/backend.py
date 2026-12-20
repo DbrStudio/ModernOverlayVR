@@ -30,7 +30,9 @@ with tempfile.TemporaryDirectory() as tmp, patch.object(plugin, "launch", side_e
     data = Path(tmp) / "edmo-vr"
     exe = "/custom path/edmo_openvr"
     (folder / "backends").write_text(f"both\n{exe}\n")
+    (folder / "renderer-python").write_text("/host path/venv/bin/python\n")
     plugin.plugin_start3(folder)
+    assert launch.call_args.args[0][0] == "/host path/venv/bin/python"
     app = Mock()
     plugin.plugin_app(app)
     renderer = plugin.process

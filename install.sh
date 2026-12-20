@@ -1,21 +1,23 @@
 #!/bin/sh
 set -eu
 usage() {
-    echo 'Usage: install.sh [--backend openxr|openvr|both] [--prefix ABSOLUTE_DIR] [--edmc native|flatpak | --plugins ABSOLUTE_DIR]'
+    echo 'Usage: install.sh [--backend openxr|openvr|both] [--python ABSOLUTE_PYTHON] [--prefix ABSOLUTE_DIR] [--edmc native|flatpak | --plugins ABSOLUTE_DIR]'
 }
 prefix=${XDG_DATA_HOME:-"$HOME/.local/share"}/ModernOverlayVR
 native=${XDG_DATA_HOME:-"$HOME/.local/share"}/EDMarketConnector/plugins
 flatpak=$HOME/.var/app/io.edcd.EDMarketConnector/data/EDMarketConnector/plugins
 plugins=
 backend=openxr
+python=/usr/bin/python3
 while [ "$#" -gt 0 ]; do
     case $1 in
         --help|-h) usage; exit 0 ;;
-        --backend|--prefix|--edmc|--plugins) [ "$#" -ge 2 ] || { usage >&2; exit 2; } ;;
+        --backend|--python|--prefix|--edmc|--plugins) [ "$#" -ge 2 ] || { usage >&2; exit 2; } ;;
         *) usage >&2; exit 2 ;;
     esac
     case $1 in
         --backend) backend=$2 ;;
+        --python) python=$2 ;;
         --prefix) prefix=$2 ;;
         --plugins) plugins=$2 ;;
         --edmc) case $2 in
@@ -26,6 +28,14 @@ while [ "$#" -gt 0 ]; do
     esac
     shift 2
 done
+case $python in
+    /*) ;;
+    *) echo "Expected absolute Python path: $python" >&2; exit 2 ;;
+esac
+if [ ! -f "$python" ] || [ ! -x "$python" ]; then
+    echo "Renderer interpreter is not executable: $python" >&2
+    exit 2
+fi
 case $backend in
     openxr) xr=ON; vr=OFF ;;
     openvr) xr=OFF; vr=ON ;;
@@ -76,6 +86,8 @@ dest=$plugins/ModernOverlayVR
 for file in modern.py channel.py; do publish "$root/renderer/$file" "$dest/renderer/$file" 644; done
 printf '%s\n%s/edmo_openvr\n' "$backend" "$prefix" > "$build/backends"
 publish "$build/backends" "$dest/backends" 644
+printf '%s\n' "$python" > "$build/renderer-python"
+publish "$build/renderer-python" "$dest/renderer-python" 644
 for file in vr_settings.py load.py; do publish "$root/edmc/$file" "$dest/$file" 644; done
 printf '%s/edmo-vr\n' "$(dirname "$plugins")" > "$build/data-path"
 publish "$build/data-path" "$prefix/data-path" 644

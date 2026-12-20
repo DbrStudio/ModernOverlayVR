@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.18)
-project(ModernOverlayVR VERSION 0.1.0 LANGUAGES CXX)
+project(ModernOverlayVR VERSION 0.2.0 LANGUAGES CXX)
 
 option(EDMO_BUILD_OPENXR "Build the OpenXR API layer" ON)
 option(EDMO_BUILD_OPENVR "Build the SteamVR overlay" OFF)

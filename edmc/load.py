@@ -9,7 +9,7 @@ from tkinter import messagebox, ttk
 import myNotebook as nb
 import vr_settings as vr
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 NAME = "ModernOverlay VR"
 LOG = logging.getLogger("EDMarketConnector.ModernOverlayVR")
 LABELS = dict(anchor="Anchor", shape="Display shape", resolution="Resolution (pixels)",
@@ -73,7 +73,10 @@ def sync_children():
         env = vr.environment(data, settings)
         env["EDMO_EDMC_MANAGED"] = "1"
         try:
-            process = launch(["/usr/bin/python3", "-u", str(folder / "renderer/modern.py")],
+            # A host venv can be outside the Flatpak filesystem. Pass its path verbatim.
+            record = folder / "renderer-python"
+            python = record.read_text().rstrip("\n") if record.exists() else "/usr/bin/python3"
+            process = launch([python, "-u", str(folder / "renderer/modern.py")],
                              env, "renderer.log")
         except OSError:
             LOG.exception("Could not start the renderer")

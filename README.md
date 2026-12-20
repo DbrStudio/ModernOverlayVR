@@ -12,6 +12,59 @@ The EDMC plugin starts a host renderer that receives ModernOverlay broadcasts an
 
 See [Install](#install) for the EDMC integration. Selecting a backend controls the overlay only. It does not change Proton, the game runtime or headset configuration.
 
+## Steam Frame quick start
+
+For **Ubuntu 24.04 LTS** with Elite already working through SteamVR, use the OpenVR-only build. It needs no OpenXR SDK, OpenComposite, WiVRn, Monado or Vulkan development package. Steam Frame hardware testing is still pending. Please report results in [issue #1](https://github.com/DbrStudio/ModernOverlayVR/issues/1).
+
+### 1. Prepare the host
+
+Install and enable [EDMCModernOverlay 0.9.2](https://github.com/SweetJonnySauce/EDMCModernOverlay/releases/tag/0.9.2) in EDMC. Note the plugins directory shown in EDMC settings, then close EDMC and Elite. Run the following in a host terminal.
+
+```sh
+sudo apt update
+sudo apt install build-essential cmake nlohmann-json3-dev libglfw3-dev libgl-dev unzip python3-venv
+/usr/bin/python3 -c 'from PySide6 import QtCore, QtGui'
+```
+
+If the import succeeds, skip to step 2. If PySide6 is missing, create a dedicated host environment and keep it after installation.
+
+```sh
+/usr/bin/python3 -m venv "$HOME/.local/share/ModernOverlayVR/venv"
+"$HOME/.local/share/ModernOverlayVR/venv/bin/python" -m pip install PySide6
+"$HOME/.local/share/ModernOverlayVR/venv/bin/python" -c 'from PySide6 import QtCore, QtGui'
+```
+
+### 2. Verify and install
+
+Download `ModernOverlayVR-v0.2.0.zip` and `ModernOverlayVR-v0.2.0.zip.sha256` from the [v0.2.0 release](https://github.com/DbrStudio/ModernOverlayVR/releases/tag/v0.2.0) into the same directory. The checksum covers the named release asset. Run these commands there and proceed only if verification succeeds.
+
+```sh
+sha256sum -c ModernOverlayVR-v0.2.0.zip.sha256 &&
+unzip ModernOverlayVR-v0.2.0.zip &&
+cd ModernOverlayVR-v0.2.0
+```
+
+Replace the example path with the absolute **plugins directory**, keeping the quotes. Pick the command matching your Python setup.
+
+```sh
+# System Python with PySide6
+./install.sh --backend openvr --plugins "/absolute/path/to/plugins"
+
+# Dedicated Python environment from step 1
+./install.sh --backend openvr --plugins "/absolute/path/to/plugins" \
+  --python "$HOME/.local/share/ModernOverlayVR/venv/bin/python"
+```
+
+The installer builds locally. Run it as your normal user. Flatpak EDMC also needs [host access](#requirements).
+
+### 3. Check both eyes in Elite
+
+1. Start EDMC and check **ModernOverlay VR → Start VR overlay with EDMC** and **SteamVR / OpenVR**. Click **Apply**.
+2. Start SteamVR and launch Elite in VR with your working Steam launch options. Leave out `elite-layer.sh`.
+3. With Elite active in the headset, run `~/.local/share/ModernOverlayVR/overlay-test --ttl 120`. Expect one stable grid numbered 1–9 in both eyes. Try a head turn and Elite's HMD reset in **Room-locked** mode. The grid disappears after two minutes.
+
+If the grid is missing, check `openvr.log` and `renderer.log` in the `edmo-vr` folder next to `plugins`. Look for `Scene: steam.app.359320 (Elite)`, `event=renderer_connected` and `Overlay shown`. When reporting an issue, include the GPU, driver, Proton version, EDMC installation type, any build errors and relevant log lines. Redact personal paths and identifiers.
+
 ## SteamVR with EDMC (experimental)
 
 Start EDMC, enable **Start VR overlay with EDMC**, select **SteamVR / OpenVR** and click **Apply**.
@@ -35,7 +88,7 @@ Stop the managed SteamVR helper before running a manual test. For a live manual 
 
 Start SteamVR and confirm that the headset tracks normally. Run the standalone test on the host.
 It needs no EDMC, game, OpenComposite, launcher wrapper or change of default OpenXR runtime.
-The panel is visible across SteamVR applications until you stop it with Ctrl+C.
+In standalone mode the panel is visible across SteamVR applications until you stop it with Ctrl+C.
 The default mode displays a static test image. Use `--live` for renderer frames.
 
 Build with CMake 3.18+, a C++17 compiler and development headers for nlohmann-json, OpenGL and GLFW 3.3+.
@@ -99,7 +152,7 @@ EDMO_RESOLUTION=1280x960 EDMO_XR_CHANNEL="$dir/frame-1280x960.shm" python3 rende
 - **OpenXR** requires Elite Dangerous running in VR through a native Linux OpenXR loader, for example via OpenComposite, with a working OpenXR runtime such as WiVRn.
 - EDMC and [EDMCModernOverlay 0.9.2](https://github.com/SweetJonnySauce/EDMCModernOverlay/releases/tag/0.9.2). Enable EDMCModernOverlay in the same EDMC plugins directory as ModernOverlayVR. The renderer imports Python modules from that installation.
 - CMake 3.18 or newer, a C++17 compiler and nlohmann-json development headers. The OpenXR layer also needs Vulkan development files.
-- Host `/usr/bin/python3` with PySide6 to run the renderer.
+- A host Python interpreter with PySide6 to run the renderer. The default is `/usr/bin/python3`. Pass `--python /absolute/path/to/venv/bin/python` to select another interpreter, including for Flatpak EDMC.
 - For Flatpak EDMC, permission to launch the renderer on the host via `flatpak-spawn --host` (access to the `org.freedesktop.Flatpak` session-bus service). The host interpreter must be able to read the plugin directory and write to the adjacent `edmo-vr` directory.
 
 The required OpenXR headers, including `openxr_loader_negotiation.h`, are bundled from [Khronos OpenXR-SDK 1.1.43](third_party/openxr/README.md). Installation does not require a system OpenXR SDK or a network download. The OpenXR backend still needs a working OpenXR loader and runtime.
@@ -115,7 +168,7 @@ From the checkout, run one of the following. Close EDMC and Elite before updatin
 ./install.sh --prefix "/absolute/install directory" --plugins "/absolute/EDMC/plugins"
 ```
 
-The default prefix is $XDG_DATA_HOME/ModernOverlayVR (normally ~/.local/share/ModernOverlayVR). With no arguments the installer selects the existing Flatpak plugins directory if present, otherwise the native XDG data directory. If both exist, choose explicitly. For a custom EDMC setup, use the plugins directory shown in EDMC settings. Pass the desired backend option again when updating. A dual installation defaults to OpenXR and remembers the selection in `edmo-vr/backend` separately from display settings. Display settings and frame files live in edmo-vr alongside the plugins directory.
+The default prefix is $XDG_DATA_HOME/ModernOverlayVR (normally ~/.local/share/ModernOverlayVR). With no arguments the installer selects the existing Flatpak plugins directory if present, otherwise the native XDG data directory. If both exist, choose explicitly. For a custom EDMC setup, use the plugins directory shown in EDMC settings. Repeat the backend and any custom Python options when updating. A dual installation defaults to OpenXR and remembers the selection in `edmo-vr/backend` separately from display settings. Display settings and frame files live in edmo-vr alongside the plugins directory.
 
 ## Launch with OpenXR
 
@@ -133,7 +186,7 @@ The wrapper accepts an optional live, panel (static test panel), or trace mode f
 
 ## Check the overlay in VR
 
-With EDMC running and Elite open in VR through the wrapper in live mode, run the installed calibration tool. For the default install location:
+With EDMC running and Elite open in VR, run the installed calibration tool. Only OpenXR uses the wrapper in live mode. For the default install location, run
 
 ```sh
 ~/.local/share/ModernOverlayVR/overlay-test --ttl 120
@@ -151,7 +204,7 @@ To send a single custom JSON primitive:
 
 The default TTL is 60 seconds. A primitive’s own `ttl` takes precedence over `--ttl`.
 
-The live setup verified so far uses Steam, Proton, OpenComposite, WiVRn and Flatpak EDMC. Native EDMC path selection has been tested with a temporary installation. Heroic still needs an in-game check.
+Live tests used Steam, Proton and Flatpak EDMC with SteamVR (OpenVR) and with OpenComposite and WiVRn (OpenXR). Native EDMC path selection has been tested with a temporary installation. Heroic still needs an in-game check.
 
 ## Uninstall
 
