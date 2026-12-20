@@ -1,5 +1,5 @@
 #pragma once
-#include "texture.hpp"
+#include "frames.hpp"
 #include <openvr.h>
 #include <cstdio>
 
@@ -26,10 +26,23 @@ struct Pattern {
     }
 };
 
-template<class Overlay>
-class TestPanel {
+struct RawUpload {
+    template<class Overlay>
+    vr::EVROverlayError submit(Overlay& api, vr::VROverlayHandle_t handle,
+                               LivePixels& pixels, const DisplaySettings& d) {
+        return api.SetOverlayRaw(handle, pixels.data(), d.w, d.h, 4);
+    }
+};
+
+template<class Overlay, class Upload = RawUpload>
+class Panel {
     Overlay& api;
+    Upload upload;
     vr::VROverlayHandle_t handle = vr::k_ulOverlayHandleInvalid;
+
+    FrameId uploaded{};
+    DisplaySettings applied{};
+    bool visible{};
 
     bool check(const char* operation, vr::EVROverlayError error) {
         if (error == vr::VROverlayError_None) return true;
@@ -39,26 +52,48 @@ class TestPanel {
     }
 
   public:
-    explicit TestPanel(Overlay& overlay) : api(overlay) {}
-    TestPanel(const TestPanel&) = delete;
-    TestPanel& operator=(const TestPanel&) = delete;
-    ~TestPanel() {
+    explicit Panel(Overlay& overlay) : api(overlay) {}
+    Panel(const Panel&) = delete;
+    Panel& operator=(const Panel&) = delete;
+    ~Panel() {
         if (handle != vr::k_ulOverlayHandleInvalid)
             check("DestroyOverlay", api.DestroyOverlay(handle));
     }
 
-    bool show(Pattern& image) {
+    Upload& uploader() { return upload; }
+
+    bool create() {
         vr::VROverlayHandle_t created{};
         if (!check("CreateOverlay", api.CreateOverlay("org.edmo.modernoverlayvr.panel",
-                                                     "ModernOverlayVR test", &created)))
+                                                     "ModernOverlayVR", &created)))
             return false;
         handle = created;
-        const vr::HmdMatrix34_t pose{{{1,0,0,0}, {0,1,0,-0.16f}, {0,0,1,-1}}};
-        return check("SetOverlayWidthInMeters", api.SetOverlayWidthInMeters(handle, 0.54f)) &&
-               check("SetOverlayTransformTrackedDeviceRelative",
-                     api.SetOverlayTransformTrackedDeviceRelative(handle, vr::k_unTrackedDeviceIndex_Hmd, &pose)) &&
-               check("SetOverlayRaw", api.SetOverlayRaw(handle, image.pixels.data(), image.w, image.h, 4)) &&
-               check("ShowOverlay", api.ShowOverlay(handle));
+        return true;
+    }
+
+    bool update(FrameId id, LivePixels& pixels, const DisplaySettings& d) {
+        if (!d.enabled || !id.sequence) {
+            if (visible && !check("HideOverlay", api.HideOverlay(handle))) return false;
+            visible = false;
+            return true;
+        }
+        if (!d.w || !d.h || pixels.size() != size_t(d.w)*d.h) return false;
+        if (!visible || !(applied == d)) {
+            const vr::HmdMatrix34_t pose{{{1,0,0,d.x}, {0,1,0,d.y}, {0,0,1,-d.distance}}};
+            if (!check("SetOverlayWidthInMeters", api.SetOverlayWidthInMeters(handle, d.size)) ||
+                !check("SetOverlayTransformTrackedDeviceRelative",
+                       api.SetOverlayTransformTrackedDeviceRelative(handle, vr::k_unTrackedDeviceIndex_Hmd, &pose)))
+                return false;
+        }
+        if (!visible || !(uploaded == id) || applied.w != d.w || applied.h != d.h) {
+            if (!check("Overlay upload", upload.submit(api, handle, pixels, d)))
+                return false;
+            uploaded = id;
+        }
+        applied = d;
+        if (!visible && !check("ShowOverlay", api.ShowOverlay(handle))) return false;
+        visible = true;
+        return true;
     }
 
     bool poll(vr::VREvent_t& event) {

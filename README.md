@@ -4,14 +4,14 @@ ModernOverlayVR displays EDMCModernOverlay broadcasts inside Elite Dangerous in 
 
 The EDMC plugin starts a host renderer that receives ModernOverlay broadcasts and writes frames to shared memory. A native OpenXR API layer reads those frames and submits the overlay to the VR compositor. The installer places the layer in the installation prefix. The launcher wrapper explicitly enables it for the game invocation through `XR_API_LAYER_PATH` and `XR_ENABLE_API_LAYERS`.
 
-## SteamVR test panel (experimental, Linux)
+## SteamVR overlay (experimental, Linux)
 
 Start SteamVR and confirm that the headset tracks normally. Run the standalone test on the host.
 It needs no EDMC, game, OpenComposite, launcher wrapper or change of default OpenXR runtime.
 The panel is visible across SteamVR applications until you stop it with Ctrl+C.
-It displays a static image only. Live EDMC content still requires the OpenXR layer.
+The default mode displays a static test image. Use `--live` for renderer frames.
 
-Build with CMake 3.18+, a C++17 compiler and nlohmann-json development headers.
+Build with CMake 3.18+, a C++17 compiler and development headers for nlohmann-json, OpenGL and GLFW 3.3+.
 The [OpenVR loader](third_party/openvr/README.md) is built from bundled source.
 
 ```sh
@@ -26,6 +26,35 @@ To test larger raw uploads, stop the panel and run `./build-vr/edmo_openvr --res
 Other sizes are 640x480, 960x720 and 1920x1440. Each run submits a single image.
 Record the requested size, any terminal errors and what is visible in the headset.
 An accepted ShowOverlay call alone does not confirm that the image was displayed.
+
+### Live frames in SteamVR
+
+Start EDMC with ModernOverlayVR and EDMCModernOverlay enabled. Run the overlay on the host
+with the absolute path to the `edmo-vr` directory alongside `plugins`. For Flatpak EDMC use
+
+```sh
+./build-vr/edmo_openvr --live "$HOME/.var/app/io.edcd.EDMarketConnector/data/EDMarketConnector/edmo-vr"
+```
+
+Live mode uses a hidden GLFW window and updates a reusable OpenGL texture on the SteamVR GPU.
+The overlay waits for the renderer. It can be transparent until a broadcast arrives.
+It reads `display.json` and `frame-<resolution>.shm`, defaulting to 1280x960 without settings.
+Changes to width, distance and X/Y take effect even with a still image.
+Disabling the display or stopping the renderer hides the panel until enabled and online again.
+Live panels are currently flat and head-relative, including when room or curved is selected.
+The installer and launcher wrapper still target OpenXR. Start the SteamVR process manually
+and stop it with Ctrl+C to avoid displaying the panel in other applications.
+
+To test without EDMC, use the Qt demo in a separate directory. Run the last command
+in another terminal with the directory printed by the first terminal.
+
+```sh
+dir=$(mktemp -d)
+echo "$dir"
+EDMO_RESOLUTION=1280x960 EDMO_XR_CHANNEL="$dir/frame-1280x960.shm" python3 renderer/demo.py
+# Second terminal, replacing the example path
+./build-vr/edmo_openvr --live /tmp/example
+```
 
 ## OpenXR requirements
 

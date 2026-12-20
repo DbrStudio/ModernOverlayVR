@@ -1,18 +1,61 @@
 #include "panel.hpp"
+#include "texture_upload.hpp"
+#include <type_traits>
+#include "log.hpp"
 #include <chrono>
+#include <cstdarg>
+#include <cstdlib>
+#include <string>
 #include <csignal>
 #include <thread>
+
+void edmo::log(const char* format, ...) noexcept {
+    va_list args;
+    va_start(args, format);
+    std::vfprintf(stderr, format, args);
+    va_end(args);
+    std::fputc('\n', stderr);
+}
 
 namespace {
 volatile std::sig_atomic_t stopped = 0;
 void stop(int) { stopped = 1; }
 
-int run(vr::IVRSystem& system, vr::IVROverlay& overlay, edmo::Pattern& image) {
-    edmo::TestPanel panel(overlay);
-    std::fprintf(stderr, "OpenVR panel %ux%u (%zu bytes)\n", image.w, image.h, image.pixels.size()*4);
-    if (!panel.show(image)) return 1;
-    std::fprintf(stderr, "ShowOverlay accepted. Press Ctrl+C to exit.\n");
+template<class Upload>
+int run(vr::IVRSystem& system, vr::IVROverlay& overlay, bool live, uint32_t w, uint32_t h) {
+    edmo::Panel<vr::IVROverlay, Upload> panel(overlay);
+    if constexpr (std::is_same_v<Upload, edmo::TextureUpload>) {
+        if (!panel.uploader().start()) return 1;
+    }
+    if (!panel.create()) return 1;
+    edmo::FrameReader reader;
+    edmo::DisplaySettings display{w,h};
+    edmo::FrameId id{};
+    edmo::LivePixels pixels;
+    if (live) {
+        if (!reader.start(display)) return 1;
+        edmo::log("Waiting for renderer (flat, head-relative). Press Ctrl+C to exit.");
+    } else {
+        edmo::Pattern image(w,h);
+        display.size = .54f;
+        display.distance = 1;
+        display.y = -.16f;
+        if (!panel.update({1,1}, image.pixels, display)) return 1;
+        edmo::log("OpenVR panel %ux%u. Press Ctrl+C to exit.", w, h);
+    }
+    bool waitingForImage = true;
     while (!stopped) {
+        if (live) {
+            const auto previous = display;
+            reader.latest(id, pixels, display);
+            if (previous.w != display.w || previous.h != display.h || !id.sequence)
+                waitingForImage = true;
+            if (!(previous == display))
+                edmo::log("Display %ux%u enabled=%d width=%.2f distance=%.2f x=%.2f y=%.2f",
+                          display.w, display.h, display.enabled, display.size, display.distance, display.x, display.y);
+            if (!panel.update(id, pixels, display)) return 1;
+        }
+        if constexpr (std::is_same_v<Upload, edmo::TextureUpload>) glfwPollEvents();
         vr::VREvent_t event{};
         auto process = [&]() {
             switch (event.eventType) {
@@ -23,7 +66,10 @@ int run(vr::IVRSystem& system, vr::IVROverlay& overlay, edmo::Pattern& image) {
             case vr::VREvent_ImageFailed:
                 std::fprintf(stderr, "SteamVR failed to load the image\n");
                 return 1;
-            case vr::VREvent_ImageLoaded: std::fprintf(stderr, "Image loaded\n"); break;
+            case vr::VREvent_ImageLoaded:
+                if (waitingForImage) edmo::log("Image loaded");
+                waitingForImage = false;
+                break;
             case vr::VREvent_OverlayShown: std::fprintf(stderr, "Overlay shown\n"); break;
             case vr::VREvent_OverlayHidden: std::fprintf(stderr, "Overlay hidden\n"); break;
             }
@@ -33,7 +79,7 @@ int run(vr::IVRSystem& system, vr::IVROverlay& overlay, edmo::Pattern& image) {
             int result = process();
             if (result >= 0) return result;
         }
-        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        std::this_thread::sleep_for(std::chrono::milliseconds(live ? 16 : 50));
     }
     return 0;
 }
@@ -41,7 +87,18 @@ int run(vr::IVRSystem& system, vr::IVROverlay& overlay, edmo::Pattern& image) {
 
 int main(int argc, char** argv) {
     uint32_t w = edmo::width, h = edmo::height;
-    if (argc > 1) {
+    const bool live = argc == 3 && std::string_view(argv[1]) == "--live";
+    if (live) {
+        std::string dir(argv[2]);
+        if (dir.empty() || dir.front() != '/' ||
+            setenv("EDMO_XR_CHANNEL", (dir + "/frame-1280x960.shm").c_str(), 1) ||
+            setenv("EDMO_DISPLAY_FILE", (dir + "/display.json").c_str(), 1)) {
+            edmo::log("--live requires an absolute path to the edmo-vr directory");
+            return 2;
+        }
+        w = edmo::liveWidth;
+        h = edmo::liveHeight;
+    } else if (argc > 1) {
         std::string_view arg(argv[1]);
         if (argc == 3 && arg == "--resolution") {
             std::string_view size(argv[2]);
@@ -53,11 +110,10 @@ int main(int argc, char** argv) {
             h = w*3/4;
         } else w = 0;
         if (!w) {
-            std::fprintf(stderr, "Usage: edmo_openvr [--resolution 640x480|960x720|1280x960|1920x1440]\n");
+            std::fprintf(stderr, "Usage: edmo_openvr [--live /path/to/edmo-vr | --resolution 640x480|960x720|1280x960|1920x1440]\n");
             return argc == 2 && arg == "--help" ? 0 : 2;
         }
     }
-    edmo::Pattern image(w,h);
     std::signal(SIGINT, stop);
     std::signal(SIGTERM, stop);
     vr::EVRInitError error{};
@@ -69,7 +125,8 @@ int main(int argc, char** argv) {
     }
     auto* overlay = vr::VROverlay();
     int result = 1;
-    if (overlay) result = run(*system, *overlay, image);
+    if (overlay && live) result = run<edmo::TextureUpload>(*system, *overlay, true, w, h);
+    else if (overlay) result = run<edmo::RawUpload>(*system, *overlay, false, w, h);
     else std::fprintf(stderr, "SteamVR IVROverlay unavailable\n");
     vr::VR_Shutdown();
     return result;
