@@ -4,13 +4,38 @@ ModernOverlayVR displays EDMCModernOverlay broadcasts inside Elite Dangerous in 
 
 The EDMC plugin starts a host renderer that receives ModernOverlay broadcasts and writes frames to shared memory. A native OpenXR API layer reads those frames and submits the overlay to the VR compositor. The installer places the layer in the installation prefix. The launcher wrapper explicitly enables it for the game invocation through `XR_API_LAYER_PATH` and `XR_ENABLE_API_LAYERS`.
 
-## Requirements
+## SteamVR test panel (experimental, Linux)
+
+Start SteamVR and confirm that the headset tracks normally. Run the standalone test on the host.
+It needs no EDMC, game, OpenComposite, launcher wrapper or change of default OpenXR runtime.
+The panel is visible across SteamVR applications until you stop it with Ctrl+C.
+It displays a static image only. Live EDMC content still requires the OpenXR layer.
+
+Build with CMake 3.18+, a C++17 compiler and nlohmann-json development headers.
+The [OpenVR loader](third_party/openvr/README.md) is built from bundled source.
+
+```sh
+cmake -S . -B build-vr -DEDMO_BUILD_OPENXR=OFF -DEDMO_BUILD_OPENVR=ON -DBUILD_TESTING=OFF -DCMAKE_BUILD_TYPE=Release
+cmake --build build-vr --parallel
+./build-vr/edmo_openvr
+```
+
+Look for a translucent band reading **EDMO VR ONLINE** slightly below center in both eyes.
+It should follow your head. The top corners are red and green, the bottom corners blue and white.
+To test larger raw uploads, stop the panel and run `./build-vr/edmo_openvr --resolution 1280x960`.
+Other sizes are 640x480, 960x720 and 1920x1440. Each run submits a single image.
+Record the requested size, any terminal errors and what is visible in the headset.
+An accepted ShowOverlay call alone does not confirm that the image was displayed.
+
+## OpenXR requirements
 
 - Elite Dangerous already running in VR through a native Linux OpenXR loader, for example via OpenComposite, with a working OpenXR runtime such as WiVRn.
 - EDMC and [EDMCModernOverlay 0.9.2](https://github.com/SweetJonnySauce/EDMCModernOverlay/releases/tag/0.9.2). Enable EDMCModernOverlay in the same EDMC plugins directory as ModernOverlayVR. The renderer imports Python modules from that installation.
-- CMake 3.18 or newer, a C++17 compiler, OpenXR and Vulkan development files, and nlohmann-json development headers to build the layer.
+- CMake 3.18 or newer, a C++17 compiler, Vulkan development files, and nlohmann-json development headers to build the layer.
 - Host `/usr/bin/python3` with PySide6 to run the renderer.
 - For Flatpak EDMC, permission to launch the renderer on the host via `flatpak-spawn --host` (access to the `org.freedesktop.Flatpak` session-bus service). The host interpreter must be able to read the plugin directory and write to the adjacent `edmo-vr` directory.
+
+The required OpenXR headers, including `openxr_loader_negotiation.h`, are bundled from [Khronos OpenXR-SDK 1.1.43](third_party/openxr/README.md). Installation does not require a system OpenXR SDK or a network download. The game still needs a working OpenXR loader and runtime.
 
 ## Install
 
@@ -80,4 +105,6 @@ cmake --build build --parallel
 ctest --test-dir build --output-on-failure
 ```
 
-Vulkan-dependent loader tests skip when no compatible device is available. To exercise the optional PlanetPOI broadcast replay with both plugins installed, set EDMO_PLUGINS to the absolute EDMC plugins directory and run python3 tests/modern_replay.py.
+To build and test just the shared frame reader without Vulkan, OpenXR or Qt, configure with `cmake -S . -B build-common -DEDMO_BUILD_OPENXR=OFF` and use `build-common` in the build and test commands above. Python 3 is required for tests.
+
+OpenXR integration tests are registered when CMake finds the loader library or you supply `-DEDMO_TEST_LOADER=/absolute/path/to/loader.so`. The live tests also need PySide6 in the test interpreter. Vulkan-dependent loader tests skip when no compatible device is available. To exercise the optional PlanetPOI broadcast replay with both plugins installed, set EDMO_PLUGINS to the absolute EDMC plugins directory and run python3 tests/modern_replay.py.

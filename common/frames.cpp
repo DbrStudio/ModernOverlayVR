@@ -1,5 +1,5 @@
 #include "frames.hpp"
-#include "panel.hpp"
+#include "log.hpp"
 #include <chrono>
 #include <fstream>
 #include <nlohmann/json.hpp>

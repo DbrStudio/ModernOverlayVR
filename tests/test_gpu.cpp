@@ -1,5 +1,5 @@
 #include "test_gpu.hpp"
-#include "../layer/texture.hpp"
+#include "texture.hpp"
 #include <cstring>
 #include <vector>
 

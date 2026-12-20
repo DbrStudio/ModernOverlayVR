@@ -3,11 +3,11 @@
 #include <vulkan/vulkan.h>
 #include <openxr/openxr_platform.h>
 #include "frames.hpp"
+#include "log.hpp"
 #include <memory>
 
 namespace edmo {
 constexpr char layerName[] = "XR_APILAYER_EDMO_overlay";
-void log(const char *format, ...) noexcept __attribute__((format(printf, 1, 2)));
 
 struct PanelApi {
     PFN_xrGetSystemProperties systemProperties{};

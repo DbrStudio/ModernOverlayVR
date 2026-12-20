@@ -21,7 +21,7 @@ struct FrameId {
     }
 };
 
-// One reader per live XR session. Only the worker touches the IPC channel.
+// One reader per active overlay. Only the worker touches the IPC channel.
 class FrameReader {
   public:
     ~FrameReader() { stop(); }
