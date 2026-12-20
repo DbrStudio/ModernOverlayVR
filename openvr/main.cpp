@@ -1,4 +1,5 @@
 #include "panel.hpp"
+#include "managed.hpp"
 #include "texture_upload.hpp"
 #include <type_traits>
 #include "log.hpp"
@@ -25,11 +26,10 @@ void requestRecenter(int) { recenterRequested = 1; }
 void stop(int) { stopped = 1; }
 
 template<class Upload>
-int run(vr::IVRSystem& system, vr::IVROverlay& overlay, bool live, uint32_t w, uint32_t h) {
+int run(vr::IVRSystem& system, vr::IVROverlay& overlay, bool live, uint32_t w, uint32_t h,
+        vr::IVRApplications* apps = nullptr) {
     edmo::Panel<vr::IVROverlay, Upload> panel(overlay);
-    if constexpr (std::is_same_v<Upload, edmo::TextureUpload>) {
-        if (!panel.uploader().start()) return 1;
-    }
+    bool graphicsReady = false;
     if (!panel.create()) return 1;
     edmo::FrameReader reader;
     edmo::DisplaySettings display{w,h};
@@ -47,7 +47,27 @@ int run(vr::IVRSystem& system, vr::IVROverlay& overlay, bool live, uint32_t w, u
         edmo::log("OpenVR panel %ux%u. Press Ctrl+C to exit.", w, h);
     }
     bool waitingForImage = true;
+    bool allowed = !apps;
+    std::string lastScene;
+    auto nextCheck = std::chrono::steady_clock::time_point::min();
     while (!stopped) {
+        if (apps) {
+            bool request = false;
+            if (!edmo::parentAlive(STDIN_FILENO, request)) return 0;
+            if (request) recenterRequested = 1;
+            const auto now = std::chrono::steady_clock::now();
+            if (now >= nextCheck) {
+                nextCheck = now + std::chrono::milliseconds(100);
+                char key[vr::k_unMaxApplicationKeyLength]{};
+                const bool wasAllowed = allowed;
+                allowed = edmo::eliteScene(*apps, key);
+                const char* scene = *key ? key : "(none or unknown)";
+                if (scene != lastScene || allowed != wasAllowed) {
+                    edmo::log("Scene: %s (%s)", scene, allowed ? "Elite" : "hidden");
+                    lastScene = scene;
+                }
+            }
+        }
         if (live) {
             const auto previous = display;
             reader.latest(id, pixels, display);
@@ -66,9 +86,16 @@ int run(vr::IVRSystem& system, vr::IVROverlay& overlay, bool live, uint32_t w, u
                                                          "Recenter ignored: no valid horizontal HMD pose");
                 } else edmo::log("Recenter ignored in head-locked mode");
             }
-            if (!panel.update(id, pixels, display)) return 1;
+            // Leave GPU resources available while SteamVR and Elite start.
+            if constexpr (std::is_same_v<Upload, edmo::TextureUpload>) {
+                if (allowed && id.sequence && !graphicsReady) {
+                    if (!panel.uploader().start()) return 1;
+                    graphicsReady = true;
+                }
+            }
+            if (!panel.update(allowed ? id : edmo::FrameId{}, pixels, display)) return 1;
         }
-        if constexpr (std::is_same_v<Upload, edmo::TextureUpload>) glfwPollEvents();
+        if (graphicsReady) glfwPollEvents();
         vr::VREvent_t event{};
         auto process = [&]() {
             switch (event.eventType) {
@@ -106,13 +133,14 @@ int run(vr::IVRSystem& system, vr::IVROverlay& overlay, bool live, uint32_t w, u
 
 int main(int argc, char** argv) {
     uint32_t w = edmo::width, h = edmo::height;
-    const bool live = argc == 3 && std::string_view(argv[1]) == "--live";
+    const bool managed = argc == 3 && std::string_view(argv[1]) == "--managed";
+    const bool live = managed || (argc == 3 && std::string_view(argv[1]) == "--live");
     if (live) {
         std::string dir(argv[2]);
         if (dir.empty() || dir.front() != '/' ||
             setenv("EDMO_XR_CHANNEL", (dir + "/frame-1280x960.shm").c_str(), 1) ||
             setenv("EDMO_DISPLAY_FILE", (dir + "/display.json").c_str(), 1)) {
-            edmo::log("--live requires an absolute path to the edmo-vr directory");
+            edmo::log("Live mode requires an absolute path to the edmo-vr directory");
             return 2;
         }
         w = edmo::liveWidth;
@@ -129,7 +157,7 @@ int main(int argc, char** argv) {
             h = w*3/4;
         } else w = 0;
         if (!w) {
-            std::fprintf(stderr, "Usage: edmo_openvr [--live /path/to/edmo-vr | --resolution 640x480|960x720|1280x960|1920x1440]\n");
+            std::fprintf(stderr, "Usage: edmo_openvr [--live DIR | --managed DIR | --resolution 640x480|960x720|1280x960|1920x1440]\n");
             return argc == 2 && arg == "--help" ? 0 : 2;
         }
     }
@@ -137,7 +165,7 @@ int main(int argc, char** argv) {
     std::signal(SIGINT, stop);
     std::signal(SIGTERM, stop);
     vr::EVRInitError error{};
-    auto* system = vr::VR_Init(&error, vr::VRApplication_Overlay);
+    auto* system = vr::VR_Init(&error, managed ? vr::VRApplication_Background : vr::VRApplication_Overlay);
     if (!system) {
         std::fprintf(stderr, "Start SteamVR first. VR_Init: %s\n",
                      vr::VR_GetVRInitErrorAsEnglishDescription(error));
@@ -145,7 +173,9 @@ int main(int argc, char** argv) {
     }
     auto* overlay = vr::VROverlay();
     int result = 1;
-    if (overlay && live) result = run<edmo::TextureUpload>(*system, *overlay, true, w, h);
+    auto* apps = managed ? vr::VRApplications() : nullptr;
+    if (managed && !apps) edmo::log("SteamVR IVRApplications unavailable, refusing unfiltered overlay");
+    else if (overlay && live) result = run<edmo::TextureUpload>(*system, *overlay, true, w, h, apps);
     else if (overlay) result = run<edmo::RawUpload>(*system, *overlay, false, w, h);
     else std::fprintf(stderr, "SteamVR IVROverlay unavailable\n");
     vr::VR_Shutdown();

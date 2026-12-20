@@ -147,14 +147,21 @@ void FrameReader::run(const char *path) {
     DisplaySettings display = settings_;
     std::string channel(path);
     const char* file = std::getenv("EDMO_DISPLAY_FILE");
+    const char* backend = std::getenv("EDMO_BACKEND_FILE");
     auto mapping = std::make_unique<Mapping>(display.w, display.h);
     FrameId last{};
     LivePixels pixels(size_t(display.w)*display.h);
+    bool selected = true;
     auto nextCheck = std::chrono::steady_clock::time_point::min();
     for (;;) {
         auto now = std::chrono::steady_clock::now();
         if (file && now >= nextCheck) {
             nextCheck = now + 200ms;
+            if (backend) {
+                std::string name;
+                std::ifstream(backend) >> name;
+                selected = name != "openvr";
+            }
             auto next = display;
             if (readDisplay(file, next)) {
                 if (next.w != display.w || next.h != display.h) {
@@ -168,7 +175,7 @@ void FrameReader::run(const char *path) {
                 display = next;
             }
         }
-        bool online = display.enabled && mapping->read(channel.c_str(), last, pixels);
+        bool online = selected && display.enabled && mapping->read(channel.c_str(), last, pixels);
         if (!online) {
             mapping->closeFile();
             last = {};

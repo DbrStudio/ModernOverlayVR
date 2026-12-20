@@ -1,10 +1,15 @@
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
+add_test(NAME backend COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/backend.py")
 add_executable(frame_reader_test frame_reader.cpp)
 target_link_libraries(frame_reader_test PRIVATE edmo_common)
 add_test(NAME frame_reader COMMAND "${Python3_EXECUTABLE}"
     "${CMAKE_CURRENT_SOURCE_DIR}/frame_driver.py" "$<TARGET_FILE:frame_reader_test>")
 
 if(EDMO_BUILD_OPENVR)
+    add_executable(openvr_managed_test openvr_managed.cpp)
+    target_link_libraries(openvr_managed_test PRIVATE openvr_api)
+    target_compile_features(openvr_managed_test PRIVATE cxx_std_17)
+    add_test(NAME openvr_managed COMMAND openvr_managed_test)
     add_executable(openvr_panel_test openvr_panel.cpp)
     target_link_libraries(openvr_panel_test PRIVATE edmo_common openvr_api)
     add_test(NAME openvr_panel COMMAND openvr_panel_test)

@@ -16,61 +16,108 @@ LABELS = dict(anchor="Anchor", shape="Display shape", resolution="Resolution (pi
               width="Width / arc length (m)", distance="Distance (m)", arc="Arc angle (°)",
               x="Horizontal offset (m)", y="Vertical offset (m)")
 NAMES = {"room": "Room-locked", "head": "Head-locked", "curved": "Curved", "flat": "Flat"}
-process = None
+BACKENDS = {"openxr": "OpenXR", "openvr": "SteamVR / OpenVR"}
+available = ("openxr",)
+backend = "openxr"
+executable = None
+process = overlay = None
+app = monitor = None
 fields = {}
 cancel_preview = None
 folder = data = settings = None
 
 
-def stop_renderer():
-    global process
-    if process is None:
+def stop_child(child):
+    if child is None:
         return
-    # Closing the pipe also reaches a host renderer launched through flatpak-spawn.
-    process.stdin.close()
     try:
-        process.wait(timeout=2)
+        child.stdin.close()
+    except BrokenPipeError:
+        pass
+    try:
+        child.wait(timeout=2)
     except subprocess.TimeoutExpired:
-        process.terminate()
+        child.terminate()
         try:
-            process.wait(timeout=2)
+            child.wait(timeout=2)
         except subprocess.TimeoutExpired:
-            process.kill()
-            process.wait()
-    process = None
+            child.kill()
+            child.wait()
 
 
-def start_renderer():
-    global process
-    if not settings["enabled"]:
-        return
-    env = vr.environment(data, settings)
-    env["EDMO_EDMC_MANAGED"] = "1"
-    cmd = ["/usr/bin/python3", "-u", str(folder / "renderer/modern.py")]
+def launch(cmd, env, filename):
     if Path("/.flatpak-info").exists():
         cmd = ["flatpak-spawn", "--host", "--watch-bus",
                *(f"--env={k}={v}" for k, v in env.items()), *cmd]
-    with (data / "renderer.log").open("a") as log:
-        # flatpak-spawn forwards cwd to the host; EDMC itself runs under /app.
-        process = subprocess.Popen(cmd, cwd=folder, stdin=subprocess.PIPE, stdout=log, stderr=log,
-                                   env={**os.environ, **env})
+    with (data / filename).open("a") as log:
+        return subprocess.Popen(cmd, cwd=folder, stdin=subprocess.PIPE, stdout=log, stderr=log,
+                                env={**os.environ, **env})
+
+
+def running(child):
+    return child is not None and child.poll() is None
+
+
+def sync_children():
+    global process, overlay
+    enabled = settings["enabled"]
+    if not enabled or backend != "openvr" or not running(overlay):
+        stop_child(overlay)
+        overlay = None
+    if not enabled or not running(process):
+        stop_child(process)
+        process = None
+    if not enabled:
+        return
+    if process is None:
+        env = vr.environment(data, settings)
+        env["EDMO_EDMC_MANAGED"] = "1"
+        try:
+            process = launch(["/usr/bin/python3", "-u", str(folder / "renderer/modern.py")],
+                             env, "renderer.log")
+        except OSError:
+            LOG.exception("Could not start the renderer")
+            return
+    if backend == "openvr" and overlay is None:
+        try:
+            overlay = launch([executable, "--managed", str(data)], {}, "openvr.log")
+        except OSError:
+            LOG.exception("Could not start SteamVR overlay at %s", executable)
 
 
 def plugin_start3(plugin_dir):
-    global folder, data, settings
+    global folder, data, settings, backend, available, executable
     folder = Path(plugin_dir).resolve()
     data = folder.parent.parent / "edmo-vr"
+    available, executable = vr.installed_backends(folder)
     settings = vr.read(data)
     vr.save(data, settings)
-    try:
-        start_renderer()
-    except OSError:
-        LOG.exception("Could not start the renderer")
+    backend = vr.read_backend(data, available)
+    vr.save_backend(data, backend)
+    sync_children()
     return NAME
 
 
+def plugin_app(parent):
+    global app, monitor
+    app = parent
+
+    def supervise():
+        global monitor
+        sync_children()
+        monitor = parent.after(10000, supervise)
+
+    monitor = parent.after(10000, supervise)
+
+
 def plugin_stop():
-    stop_renderer()
+    global process, overlay, monitor
+    if monitor is not None:
+        app.after_cancel(monitor)
+        monitor = None
+    stop_child(overlay)
+    stop_child(process)
+    overlay = process = None
 
 
 def numeric_controls(frame, row, key, text, changed):
@@ -130,7 +177,6 @@ def plugin_prefs(parent, cmdr, is_beta):
                 timer = frame.after(200, flush)
 
     cancel_preview = cancel
-    frame.bind("<Destroy>", lambda event: cancel() if event.widget is frame else None)
     fields.clear()
     fields["enabled"] = tk.BooleanVar(frame, settings["enabled"])
     nb.Checkbutton(frame, text="Start VR overlay with EDMC", variable=fields["enabled"]).grid(
@@ -149,43 +195,79 @@ def plugin_prefs(parent, cmdr, is_beta):
     nb.Checkbutton(frame, text="Live preview while moving sliders", variable=preview,
                    command=cancel).grid(row=9, columnspan=3, sticky="w", padx=8)
 
+    nb.Label(frame, text="VR backend").grid(row=10, column=0, sticky="w", padx=8)
+    fields["backend"] = tk.StringVar(frame, BACKENDS[backend])
+    ttk.Combobox(frame, state="readonly", textvariable=fields["backend"],
+                 values=[BACKENDS[key] for key in available]).grid(row=10, column=1, sticky="ew", padx=8)
+
     def renderer_status():
-        return "Renderer running" if process and process.poll() is None else "Renderer stopped"
+        if not running(process):
+            return "Renderer stopped"
+        if backend == "openvr":
+            return "SteamVR helper running" if running(overlay) else "Waiting for SteamVR"
+        return "Renderer running"
+
+    def recenter():
+        if running(overlay) and settings["anchor"] == "room":
+            try:
+                overlay.stdin.write(b"r")
+                overlay.stdin.flush()
+                return
+            except BrokenPipeError:
+                pass
+        messagebox.showinfo(NAME, "Start the SteamVR backend and select Room-locked first.")
+
+    if "openvr" in available:
+        nb.Button(frame, text="Recenter SteamVR panel", command=recenter).grid(
+            row=12, column=1, sticky="e", padx=8, pady=4)
 
     status = tk.StringVar(frame, renderer_status())
-    nb.Label(frame, textvariable=status).grid(row=10, column=0, sticky="w", padx=8, pady=8)
+
+    def refresh_status():
+        nonlocal status_timer
+        status.set(renderer_status())
+        status_timer = frame.after(1000, refresh_status)
+
+    def destroyed(event):
+        if event.widget is frame:
+            frame.after_cancel(status_timer)
+            cancel()
+
+    status_timer = frame.after(1000, refresh_status)
+    frame.bind("<Destroy>", destroyed)
+    nb.Label(frame, textvariable=status).grid(row=11, column=0, sticky="w", padx=8, pady=8)
 
     def apply():
         apply_settings()
         status.set(renderer_status())
 
-    nb.Button(frame, text="Apply", command=apply).grid(row=10, column=1, sticky="e", padx=8, pady=8)
+    nb.Button(frame, text="Apply", command=apply).grid(row=11, column=1, sticky="e", padx=8, pady=8)
     return frame
 
 
 def apply_settings():
-    global settings
+    global settings, backend
     if cancel_preview:
         cancel_preview()
     if not fields:
         return
     reverse = {label: key for key, label in NAMES.items()}
     values = {k: reverse.get(v.get(), v.get()) for k,v in fields.items()}
+    selected = {BACKENDS[key]: key for key in available}.get(values.pop("backend"))
     try:
+        if selected is None:
+            raise ValueError("Select an installed VR backend")
         updated = vr.validate(values)
     except (TypeError, ValueError) as exc:
         messagebox.showerror(NAME, f"Invalid value: {exc}")
         return
     if updated != settings:
         vr.save(data, updated)
-    restart = settings["enabled"] != updated["enabled"]
+    if backend != selected:
+        vr.save_backend(data, selected)
+        backend = selected
     settings = updated
-    if restart or process is None or process.poll() is not None:
-        stop_renderer()
-        try:
-            start_renderer()
-        except OSError:
-            LOG.exception("Could not start the renderer")
+    sync_children()
 
 
 def prefs_changed(cmdr, is_beta):

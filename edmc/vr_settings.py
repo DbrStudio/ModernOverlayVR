@@ -48,3 +48,28 @@ def save(directory, settings):
 def environment(directory, settings):
     return {**{f"EDMO_{k.upper()}": str(settings[k]) for k in (*LIMITS, *CHOICES)},
             "EDMO_XR_CHANNEL": str(directory / ("frame-" + settings["resolution"] + ".shm"))}
+
+
+def installed_backends(folder):
+    """The host path need not be visible inside Flatpak."""
+    record = folder / "backends"
+    if not record.exists():
+        return ("openxr",), None
+    mode, executable = record.read_text().splitlines()
+    if mode not in ("openxr", "openvr", "both") or not Path(executable).is_absolute():
+        raise ValueError(f"Invalid installation record: {record}")
+    return (("openxr", "openvr") if mode == "both" else (mode,)), executable
+
+
+def read_backend(directory, available):
+    try:
+        selected = (directory / "backend").read_text().strip()
+    except FileNotFoundError:
+        selected = None
+    return selected if selected in available else available[0]
+
+
+def save_backend(directory, selected):
+    path = directory / f".backend-{os.getpid()}.tmp"
+    path.write_text(selected + "\n")
+    path.replace(directory / "backend")
