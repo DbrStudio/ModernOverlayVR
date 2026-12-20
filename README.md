@@ -19,6 +19,16 @@ Start SteamVR and launch Elite in VR without the OpenXR layer wrapper. EDMC chec
 
 Managed mode displays frames only when SteamVR reports the active scene as `steam.app.359320`. Unknown applications and other games hide the panel. Check `edmo-vr/openvr.log` for the detected scene, runtime and texture errors, and `edmo-vr/renderer.log` for the ModernOverlay connection. If the panel is transparent, try the calibration grid with `~/.local/share/ModernOverlayVR/overlay-test`. In room mode use **Recenter SteamVR panel** to align with the headset.
 
+### Tested SteamVR setup
+
+On a Quest with SteamVR and GE-Proton10-34, the managed helper detected Elite as `steam.app.359320`. The 1920×1440 calibration grid was stable in both eyes with room anchoring and a 70° arc. Elite's HMD reset moved the game and grid together.
+
+For a switch from WiVRn, save your existing Steam launch options first. Omit the OpenXR wrapper, `PROTON_USE_EXTERNAL_VR` and the explicit OpenXR runtime import for this SteamVR setup. Keep any graphics or launcher options your system needs. These were the working options on the tested RTX 5070 system. The GPU and DLL overrides are specific to that machine.
+
+```sh
+DXVK_CONFIG="dxgi.maxDeviceMemory = 8192" __NV_PRIME_RENDER_OFFLOAD=1 __VK_LAYER_NV_optimus=NVIDIA_only STEAM_COMPAT_LAUNCHER_SERVICE=container-runtime WINEDLLOVERRIDES="d3d11=n,b" %command%
+```
+
 ### Standalone SteamVR diagnostics
 
 Stop the managed SteamVR helper before running a manual test. For a live manual test with both backends installed, select OpenXR in EDMC to keep the renderer running.
@@ -68,7 +78,7 @@ command printed by the live process in another terminal. Use the current process
 This places the panel relative to your current eye position and horizontal heading,
 preserving the configured offsets. Looking vertically or losing tracking prevents recentering.
 The adjustment lasts until the overlay exits or SteamVR reports a tracking origin reset.
-It leaves SteamVR calibration unchanged. Elite's own recenter binding has not been verified with OpenVR.
+It leaves SteamVR calibration unchanged. When Elite's HMD reset updates SteamVR's seated origin, the room panel follows the game. If your runtime keeps the reset internal, use the panel recenter control instead.
 
 The standalone `--live` mode bypasses the Elite filter. Stop it with Ctrl+C before starting another game.
 
