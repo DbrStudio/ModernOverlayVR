@@ -41,7 +41,18 @@ The overlay waits for the renderer. It can be transparent until a broadcast arri
 It reads `display.json` and `frame-<resolution>.shm`, defaulting to 1280x960 without settings.
 Changes to width, distance and X/Y take effect even with a still image.
 Disabling the display or stopping the renderer hides the panel until enabled and online again.
-Live panels are currently flat and head-relative, including when room or curved is selected.
+
+**Head-locked** follows the headset. **Room-locked** starts at SteamVR's seated origin.
+Both support flat and curved panels. Width is the arc length on a curved panel.
+The distance setting places the center of the panel. Positive X moves it right and positive Y moves it up.
+
+To recenter only the room panel, face the desired direction and run the `kill -USR1 PID`
+command printed by the live process in another terminal. Use the current process ID.
+This places the panel relative to your current eye position and horizontal heading,
+preserving the configured offsets. Looking vertically or losing tracking prevents recentering.
+The adjustment lasts until the overlay exits or SteamVR reports a tracking origin reset.
+It leaves SteamVR calibration unchanged. Elite's own recenter binding has not been verified with OpenVR.
+
 The installer and launcher wrapper still target OpenXR. Start the SteamVR process manually
 and stop it with Ctrl+C to avoid displaying the panel in other applications.
 
@@ -80,7 +91,7 @@ The default prefix is $XDG_DATA_HOME/ModernOverlayVR (normally ~/.local/share/Mo
 
 ## Launch
 
-Start EDMC and enable **Start VR overlay with EDMC** in **ModernOverlay VR** preferences. Choose **Room-locked (follows Elite recenter)** to use Elite’s HMD recenter binding. Adjust position, distance, width and arc angle with the sliders or enter precise values directly. Click **Apply** to update the display while Elite is running. Enable **Live preview while moving sliders** to apply slider movements automatically, up to five updates per second. Typed edits still use **Apply**.
+Start EDMC and enable **Start VR overlay with EDMC** in **ModernOverlay VR** preferences. For OpenXR, choose **Room-locked** to use Elite’s HMD recenter binding. Adjust position, distance, width and arc angle with the sliders or enter precise values directly. Click **Apply** to update the display while Elite is running. Enable **Live preview while moving sliders** to apply slider movements automatically, up to five updates per second. Typed edits still use **Apply**.
 
 **Steam:** Keep the environment assignments from your working VR launch configuration. Insert the installed wrapper immediately before %command%. For example, replacing the path with your actual absolute path:
 

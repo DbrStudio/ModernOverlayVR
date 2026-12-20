@@ -1,6 +1,7 @@
 #pragma once
 #include "frames.hpp"
 #include <openvr.h>
+#include <cmath>
 #include <cstdio>
 
 namespace edmo {
@@ -26,6 +27,29 @@ struct Pattern {
     }
 };
 
+// Position and yaw relative to SteamVR's seated origin. Keep the horizon
+// level even when the user looks up or tilts the headset during recenter.
+struct RoomAnchor {
+    float x{}, y{}, z{}, sine{}, cosine{1};
+
+    bool capture(const vr::TrackedDevicePose_t& hmd) {
+        if (!hmd.bDeviceIsConnected || !hmd.bPoseIsValid) return false;
+        const auto& m = hmd.mDeviceToAbsoluteTracking.m;
+        const float length = std::hypot(m[0][2], m[2][2]);
+        if (!std::isfinite(length) || length < .01f ||
+            !std::isfinite(m[0][3]) || !std::isfinite(m[1][3]) || !std::isfinite(m[2][3]))
+            return false;
+        *this = {m[0][3], m[1][3], m[2][3], m[0][2]/length, m[2][2]/length};
+        return true;
+    }
+
+    vr::HmdMatrix34_t pose(const DisplaySettings& d) const {
+        return {{{cosine, 0, sine, x + cosine*d.x - sine*d.distance},
+                 {0, 1, 0, y + d.y},
+                 {-sine, 0, cosine, z - sine*d.x - cosine*d.distance}}};
+    }
+};
+
 struct RawUpload {
     template<class Overlay>
     vr::EVROverlayError submit(Overlay& api, vr::VROverlayHandle_t handle,
@@ -43,6 +67,8 @@ class Panel {
     FrameId uploaded{};
     DisplaySettings applied{};
     bool visible{};
+    RoomAnchor anchor{};
+    bool anchorChanged{};
 
     bool check(const char* operation, vr::EVROverlayError error) {
         if (error == vr::VROverlayError_None) return true;
@@ -71,6 +97,17 @@ class Panel {
         return true;
     }
 
+    bool recenter(const vr::TrackedDevicePose_t& hmd) {
+        if (!anchor.capture(hmd)) return false;
+        anchorChanged = true;
+        return true;
+    }
+
+    void resetOrigin() {
+        anchor = {};
+        anchorChanged = true;
+    }
+
     bool update(FrameId id, LivePixels& pixels, const DisplaySettings& d) {
         if (!d.enabled || !id.sequence) {
             if (visible && !check("HideOverlay", api.HideOverlay(handle))) return false;
@@ -78,11 +115,19 @@ class Panel {
             return true;
         }
         if (!d.w || !d.h || pixels.size() != size_t(d.w)*d.h) return false;
-        if (!visible || !(applied == d)) {
-            const vr::HmdMatrix34_t pose{{{1,0,0,d.x}, {0,1,0,d.y}, {0,0,1,-d.distance}}};
+        if (!visible || !(applied == d) || (d.room && anchorChanged)) {
+            const float curvature = d.curved ? d.arc / 360.f : 0.f;
             if (!check("SetOverlayWidthInMeters", api.SetOverlayWidthInMeters(handle, d.size)) ||
-                !check("SetOverlayTransformTrackedDeviceRelative",
-                       api.SetOverlayTransformTrackedDeviceRelative(handle, vr::k_unTrackedDeviceIndex_Hmd, &pose)))
+                !check("SetOverlayCurvature", api.SetOverlayCurvature(handle, curvature)))
+                return false;
+            const auto pose = (d.room ? anchor : RoomAnchor{}).pose(d);
+            if (d.room) {
+                if (!check("SetOverlayTransformAbsolute",
+                           api.SetOverlayTransformAbsolute(handle, vr::TrackingUniverseSeated, &pose)))
+                    return false;
+                anchorChanged = false;
+            } else if (!check("SetOverlayTransformTrackedDeviceRelative",
+                              api.SetOverlayTransformTrackedDeviceRelative(handle, vr::k_unTrackedDeviceIndex_Hmd, &pose)))
                 return false;
         }
         if (!visible || !(uploaded == id) || applied.w != d.w || applied.h != d.h) {

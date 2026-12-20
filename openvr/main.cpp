@@ -8,6 +8,7 @@
 #include <string>
 #include <csignal>
 #include <thread>
+#include <unistd.h>
 
 void edmo::log(const char* format, ...) noexcept {
     va_list args;
@@ -19,6 +20,8 @@ void edmo::log(const char* format, ...) noexcept {
 
 namespace {
 volatile std::sig_atomic_t stopped = 0;
+volatile std::sig_atomic_t recenterRequested = 0;
+void requestRecenter(int) { recenterRequested = 1; }
 void stop(int) { stopped = 1; }
 
 template<class Upload>
@@ -34,7 +37,7 @@ int run(vr::IVRSystem& system, vr::IVROverlay& overlay, bool live, uint32_t w, u
     edmo::LivePixels pixels;
     if (live) {
         if (!reader.start(display)) return 1;
-        edmo::log("Waiting for renderer (flat, head-relative). Press Ctrl+C to exit.");
+        edmo::log("Waiting for renderer. Recenter room panel with: kill -USR1 %d. Ctrl+C to exit.", getpid());
     } else {
         edmo::Pattern image(w,h);
         display.size = .54f;
@@ -51,14 +54,30 @@ int run(vr::IVRSystem& system, vr::IVROverlay& overlay, bool live, uint32_t w, u
             if (previous.w != display.w || previous.h != display.h || !id.sequence)
                 waitingForImage = true;
             if (!(previous == display))
-                edmo::log("Display %ux%u enabled=%d width=%.2f distance=%.2f x=%.2f y=%.2f",
-                          display.w, display.h, display.enabled, display.size, display.distance, display.x, display.y);
+                edmo::log("Display %ux%u enabled=%d width=%.2f distance=%.2f x=%.2f y=%.2f anchor=%s arc=%.1f",
+                          display.w, display.h, display.enabled, display.size, display.distance, display.x, display.y,
+                          display.room ? "room" : "head", display.curved ? display.arc : 0.f);
+            if (recenterRequested) {
+                recenterRequested = 0;
+                if (display.room) {
+                    vr::TrackedDevicePose_t hmd{};
+                    system.GetDeviceToAbsoluteTrackingPose(vr::TrackingUniverseSeated, 0, &hmd, 1);
+                    edmo::log("%s", panel.recenter(hmd) ? "Room panel recentered" :
+                                                         "Recenter ignored: no valid horizontal HMD pose");
+                } else edmo::log("Recenter ignored in head-locked mode");
+            }
             if (!panel.update(id, pixels, display)) return 1;
         }
         if constexpr (std::is_same_v<Upload, edmo::TextureUpload>) glfwPollEvents();
         vr::VREvent_t event{};
         auto process = [&]() {
             switch (event.eventType) {
+            case vr::VREvent_SeatedZeroPoseReset:
+            case vr::VREvent_StandingZeroPoseReset:
+            case vr::VREvent_ChaperoneUniverseHasChanged:
+                panel.resetOrigin();
+                edmo::log("Using updated SteamVR seated origin");
+                break;
             case vr::VREvent_Quit:
                 system.AcknowledgeQuit_Exiting();
                 return 0;
@@ -114,6 +133,7 @@ int main(int argc, char** argv) {
             return argc == 2 && arg == "--help" ? 0 : 2;
         }
     }
+    if (live) std::signal(SIGUSR1, requestRecenter);
     std::signal(SIGINT, stop);
     std::signal(SIGTERM, stop);
     vr::EVRInitError error{};

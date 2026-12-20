@@ -15,7 +15,7 @@ LOG = logging.getLogger("EDMarketConnector.ModernOverlayVR")
 LABELS = dict(anchor="Anchor", shape="Display shape", resolution="Resolution (pixels)",
               width="Width / arc length (m)", distance="Distance (m)", arc="Arc angle (°)",
               x="Horizontal offset (m)", y="Vertical offset (m)")
-NAMES = {"room": "Room-locked (follows Elite recenter)", "head": "Head-locked", "curved": "Curved", "flat": "Flat"}
+NAMES = {"room": "Room-locked", "head": "Head-locked", "curved": "Curved", "flat": "Flat"}
 process = None
 fields = {}
 cancel_preview = None
