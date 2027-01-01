@@ -1,13 +1,9 @@
-## SteamVR support for Elite Dangerous on Linux
+## ModernOverlayVR v0.2.1
 
-This release adds an experimental native OpenVR overlay for SteamVR and fixes the missing `openxr_loader_negotiation.h` build error reported in [issue #1](https://github.com/DbrStudio/ModernOverlayVR/issues/1). Both VR SDK header sets are bundled.
+Download **ModernOverlayVR-v0.2.1.zip** and its **.sha256** file. Follow the [installation instructions](https://github.com/DbrStudio/ModernOverlayVR/blob/v0.2.1/README.md#requirements) for OpenXR, SteamVR or both.
 
-### Steam Frame test
+- The installer now manages a dedicated renderer environment and verifies Qt offscreen rendering with EDMCModernOverlay before updating the plugin. This addresses the missing PySide6 import reported in [issue #1](https://github.com/DbrStudio/ModernOverlayVR/issues/1).
+- Backend-specific package suggestions include GLFW for SteamVR. Both SDKs remain bundled.
+- Renderer startup logs show the selected interpreter. EDMC settings report launch failures and exit status.
 
-Download **ModernOverlayVR-v0.2.0.zip** and its **.sha256** file below. Follow the [Ubuntu 24.04 setup and test](https://github.com/DbrStudio/ModernOverlayVR/blob/v0.2.0/README.md#steam-frame-quick-start) in the README. Use `--backend openvr` for SteamVR. This build skips the OpenXR layer and Vulkan development dependency. Keep your working SteamVR launch options.
-
-- EDMC starts and supervises the SteamVR helper. It shows the overlay only while SteamVR reports Elite as the active running scene.
-- Choose head or room anchoring, flat or curved geometry, and adjust placement while playing.
-- Install with `--backend both` to switch between SteamVR and OpenXR. OpenXR remains the default. The optional `--python` argument selects a host Python environment with PySide6.
-
-The managed overlay, calibration grid and in-game HMD reset were tested on a Quest with SteamVR, Proton and Flatpak EDMC. Steam Frame hardware testing is still pending. Please share results in [issue #1](https://github.com/DbrStudio/ModernOverlayVR/issues/1).
+Close EDMC and Elite before updating. Repeat your previous backend and path options. If you created your own venv for v0.2.0, continue passing `--python /absolute/path/to/venv/bin/python`. Display settings are preserved.

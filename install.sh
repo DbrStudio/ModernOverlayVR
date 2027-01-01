@@ -8,7 +8,7 @@ native=${XDG_DATA_HOME:-"$HOME/.local/share"}/EDMarketConnector/plugins
 flatpak=$HOME/.var/app/io.edcd.EDMarketConnector/data/EDMarketConnector/plugins
 plugins=
 backend=openxr
-python=/usr/bin/python3
+python=
 while [ "$#" -gt 0 ]; do
     case $1 in
         --help|-h) usage; exit 0 ;;
@@ -17,7 +17,7 @@ while [ "$#" -gt 0 ]; do
     esac
     case $1 in
         --backend) backend=$2 ;;
-        --python) python=$2 ;;
+        --python) python=$2; [ -n "$python" ] || { usage >&2; exit 2; } ;;
         --prefix) prefix=$2 ;;
         --plugins) plugins=$2 ;;
         --edmc) case $2 in
@@ -28,14 +28,6 @@ while [ "$#" -gt 0 ]; do
     esac
     shift 2
 done
-case $python in
-    /*) ;;
-    *) echo "Expected absolute Python path: $python" >&2; exit 2 ;;
-esac
-if [ ! -f "$python" ] || [ ! -x "$python" ]; then
-    echo "Renderer interpreter is not executable: $python" >&2
-    exit 2
-fi
 case $backend in
     openxr) xr=ON; vr=OFF ;;
     openvr) xr=OFF; vr=ON ;;
@@ -54,44 +46,53 @@ for dir in "$prefix" "$plugins"; do
     case $dir in /*) ;; *) echo "Expected absolute directory: $dir" >&2; exit 2 ;; esac
 done
 root=$(CDPATH= cd -P "$(dirname "$0")" && pwd)
+dependencies() {
+    echo "Host packages for $backend (run the appropriate command yourself):"
+    deb="build-essential cmake nlohmann-json3-dev python3-venv libgl1 libegl1 libxkbcommon0 libglib2.0-0 libdbus-1-3 libfontconfig1 fonts-dejavu-core"
+    arch="base-devel cmake nlohmann-json python libglvnd libxkbcommon glib2 dbus fontconfig ttf-dejavu"
+    fed="gcc-c++ make cmake json-devel python3 python3-pip libglvnd-glx libglvnd-egl libxkbcommon glib2 dbus-libs fontconfig dejavu-sans-fonts"
+    if [ "$xr" = ON ]; then
+        deb="$deb libvulkan-dev"
+        arch="$arch vulkan-headers vulkan-icd-loader"
+        fed="$fed vulkan-headers vulkan-loader-devel"
+    fi
+    if [ "$vr" = ON ]; then
+        deb="$deb libglfw3-dev libgl-dev"
+        arch="$arch glfw"
+        fed="$fed glfw-devel libglvnd-devel"
+    fi
+    echo "Ubuntu/Debian: sudo apt install $deb"
+    echo "Arch: sudo pacman -S --needed $arch"
+    echo "Fedora: sudo dnf install $fed"
+}
+fail() {
+    echo "$*" >&2
+    dependencies >&2
+    exit 1
+}
+for tool in cmake make ldd /usr/bin/python3; do
+    command -v "$tool" >/dev/null || fail "Missing command: $tool"
+done
+if [ -n "$python" ]; then
+    case $python in /*) ;; *) echo "Expected absolute Python path: $python" >&2; exit 2 ;; esac
+    [ -f "$python" ] && [ -x "$python" ] || fail "Renderer interpreter is not executable: $python"
+fi
+[ -f "$plugins/EDMCModernOverlay/load.py" ] ||
+    { echo "Install EDMCModernOverlay 0.9.2 in $plugins or check --plugins." >&2; exit 1; }
+if [ -z "$python" ]; then
+    /usr/bin/python3 -I -c 'import venv, ensurepip' || fail "Missing Python venv or ensurepip support."
+fi
 build=$(mktemp -d)
 trap 'rm -rf "$build"' 0
+# CMake checks the compiler and only the selected backend's development files.
 cmake -S "$root" -B "$build" -DBUILD_TESTING=OFF -DCMAKE_BUILD_TYPE=Release \
-    -DEDMO_BUILD_OPENXR="$xr" -DEDMO_BUILD_OPENVR="$vr"
-cmake --build "$build" --parallel
-mkdir -p "$prefix" "$plugins/ModernOverlayVR/renderer"
-prefix=$(CDPATH= cd -P "$prefix" && pwd)
-plugins=$(CDPATH= cd -P "$plugins" && pwd)
-# Rename complete files so readers never see a partially copied library or script.
-publish() (
-    tmp=$(mktemp "$2.tmp.XXXXXX")
-    trap 'rm -f "$tmp"' 0
-    cp "$1" "$tmp"
-    chmod "$3" "$tmp"
-    mv -f "$tmp" "$2"
-)
-if [ "$xr" = ON ]; then
-    mkdir -p "$prefix/layer"
-    for file in edmo.json libedmo_openxr.so; do
-        publish "$build/layer/$file" "$prefix/layer/$file" 644
-    done
-    publish "$root/scripts/elite-layer.sh" "$prefix/elite-layer.sh" 755
-    printf 'Installed wrapper: %s/elite-layer.sh\n' "$prefix"
-fi
-if [ "$vr" = ON ]; then
-    publish "$build/edmo_openvr" "$prefix/edmo_openvr" 755
-    printf 'Installed SteamVR helper: %s/edmo_openvr\n' "$prefix"
-fi
-dest=$plugins/ModernOverlayVR
-for file in modern.py channel.py; do publish "$root/renderer/$file" "$dest/renderer/$file" 644; done
-printf '%s\n%s/edmo_openvr\n' "$backend" "$prefix" > "$build/backends"
-publish "$build/backends" "$dest/backends" 644
-printf '%s\n' "$python" > "$build/renderer-python"
-publish "$build/renderer-python" "$dest/renderer-python" 644
-for file in vr_settings.py load.py; do publish "$root/edmc/$file" "$dest/$file" 644; done
-printf '%s/edmo-vr\n' "$(dirname "$plugins")" > "$build/data-path"
-publish "$build/data-path" "$prefix/data-path" 644
-printf '%s\n' "$plugins" > "$build/plugins-path"
-publish "$build/plugins-path" "$prefix/plugins-path" 644
-publish "$root/scripts/overlay-test" "$prefix/overlay-test" 755
-printf 'Installed plugin: %s (%s)\n' "$dest" "$backend"
+    -DEDMO_BUILD_OPENXR="$xr" -DEDMO_BUILD_OPENVR="$vr" || fail "CMake preflight failed for $backend."
+cmake --build "$build" --parallel || fail "Build failed for $backend."
+check_links() {
+    libs=$(LC_ALL=C ldd "$1" 2>&1) || fail "Cannot inspect $1: $libs"
+    case $libs in *"not found"*) fail "Missing libraries for $1: $libs" ;; esac
+}
+if [ "$xr" = ON ]; then check_links "$build/layer/libedmo_openxr.so"; fi
+if [ "$vr" = ON ]; then check_links "$build/edmo_openvr"; fi
+/usr/bin/python3 -I "$root/scripts/install.py" "$build" "$backend" "$prefix" "$plugins" "$python" ||
+    fail "Installation failed. Check the errors above."

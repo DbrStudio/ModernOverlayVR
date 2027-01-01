@@ -63,3 +63,12 @@ with tempfile.TemporaryDirectory() as tmp, patch.object(plugin, "launch", side_e
     assert plugin.process is plugin.overlay is None
     assert plugin.vr.read_backend(data, ("openxr", "openvr")) == "openvr"
     assert plugin.vr.read_backend(data, ("openxr",)) == "openxr"
+
+# Host interpreter paths are opaque inside Flatpak.
+with tempfile.TemporaryDirectory() as tmp, patch.object(plugin.subprocess, "Popen") as popen:
+    plugin.data = plugin.folder = Path(tmp)
+    cmd = ["/host path/venv/bin/python", "-E", "-B", "-u", "modern.py"]
+    with patch.object(Path, "exists", return_value=True):
+        plugin.launch(cmd, {"EDMO_PLUGINS": "/host plugins"}, "renderer.log")
+    assert popen.call_args.args[0] == [
+        "flatpak-spawn", "--host", "--watch-bus", "--env=EDMO_PLUGINS=/host plugins", *cmd]

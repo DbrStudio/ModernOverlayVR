@@ -31,6 +31,9 @@ dest=$plugins/ModernOverlayVR
 rm -f "$dest/renderer-python" "$dest/backends" "$dest/load.py" "$dest/vr_settings.py" "$dest/renderer/modern.py" "$dest/renderer/channel.py"
 rm -f "$prefix/edmo_openvr" "$prefix/layer/edmo.json" "$prefix/layer/libedmo_openxr.so" \
     "$prefix/elite-layer.sh" "$prefix/overlay-test" "$prefix/data-path" "$prefix/plugins-path"
+if [ ! -L "$prefix/venv" ] && [ -f "$prefix/venv/.modernoverlayvr" ] && [ ! -L "$prefix/venv/.modernoverlayvr" ]; then
+    rm -rf "$prefix/venv"
+fi
 # Leave unrelated files and directories containing them in place.
 rmdir "$dest/renderer" "$dest" "$prefix/layer" "$prefix" 2>/dev/null || :
 echo 'ModernOverlayVR removed. Settings and runtime files in edmo-vr were preserved.'

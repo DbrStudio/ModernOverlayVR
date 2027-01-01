@@ -22,40 +22,26 @@ Install and enable [EDMCModernOverlay 0.9.2](https://github.com/SweetJonnySauce/
 
 ```sh
 sudo apt update
-sudo apt install build-essential cmake nlohmann-json3-dev libglfw3-dev libgl-dev unzip python3-venv
-/usr/bin/python3 -c 'from PySide6 import QtCore, QtGui'
-```
-
-If the import succeeds, skip to step 2. If PySide6 is missing, create a dedicated host environment and keep it after installation.
-
-```sh
-/usr/bin/python3 -m venv "$HOME/.local/share/ModernOverlayVR/venv"
-"$HOME/.local/share/ModernOverlayVR/venv/bin/python" -m pip install PySide6
-"$HOME/.local/share/ModernOverlayVR/venv/bin/python" -c 'from PySide6 import QtCore, QtGui'
+sudo apt install build-essential cmake nlohmann-json3-dev python3-venv libgl1 libegl1 libxkbcommon0 libglib2.0-0 libdbus-1-3 libfontconfig1 fonts-dejavu-core libglfw3-dev libgl-dev unzip
 ```
 
 ### 2. Verify and install
 
-Download `ModernOverlayVR-v0.2.0.zip` and `ModernOverlayVR-v0.2.0.zip.sha256` from the [v0.2.0 release](https://github.com/DbrStudio/ModernOverlayVR/releases/tag/v0.2.0) into the same directory. The checksum covers the named release asset. Run these commands there and proceed only if verification succeeds.
+Download `ModernOverlayVR-v0.2.1.zip` and `ModernOverlayVR-v0.2.1.zip.sha256` from the [v0.2.1 release](https://github.com/DbrStudio/ModernOverlayVR/releases/tag/v0.2.1) into the same directory. The checksum covers the named release asset. Run these commands there and proceed only if verification succeeds.
 
 ```sh
-sha256sum -c ModernOverlayVR-v0.2.0.zip.sha256 &&
-unzip ModernOverlayVR-v0.2.0.zip &&
-cd ModernOverlayVR-v0.2.0
+sha256sum -c ModernOverlayVR-v0.2.1.zip.sha256 &&
+unzip ModernOverlayVR-v0.2.1.zip &&
+cd ModernOverlayVR-v0.2.1
 ```
 
-Replace the example path with the absolute **plugins directory**, keeping the quotes. Pick the command matching your Python setup.
+Replace the example path with the absolute **plugins directory**, keeping the quotes.
 
 ```sh
-# System Python with PySide6
 ./install.sh --backend openvr --plugins "/absolute/path/to/plugins"
-
-# Dedicated Python environment from step 1
-./install.sh --backend openvr --plugins "/absolute/path/to/plugins" \
-  --python "$HOME/.local/share/ModernOverlayVR/venv/bin/python"
 ```
 
-The installer builds locally. Run it as your normal user. Flatpak EDMC also needs [host access](#requirements).
+Run as your normal user. The installer builds the helper, sets up Python and renders a test image offscreen. Flatpak EDMC also needs [host access](#requirements).
 
 ### 3. Check both eyes in Elite
 
@@ -152,14 +138,35 @@ EDMO_RESOLUTION=1280x960 EDMO_XR_CHANNEL="$dir/frame-1280x960.shm" python3 rende
 - **OpenXR** requires Elite Dangerous running in VR through a native Linux OpenXR loader, for example via OpenComposite, with a working OpenXR runtime such as WiVRn.
 - EDMC and [EDMCModernOverlay 0.9.2](https://github.com/SweetJonnySauce/EDMCModernOverlay/releases/tag/0.9.2). Enable EDMCModernOverlay in the same EDMC plugins directory as ModernOverlayVR. The renderer imports Python modules from that installation.
 - CMake 3.18 or newer, a C++17 compiler and nlohmann-json development headers. The OpenXR layer also needs Vulkan development files.
-- A host Python interpreter with PySide6 to run the renderer. The default is `/usr/bin/python3`. Pass `--python /absolute/path/to/venv/bin/python` to select another interpreter, including for Flatpak EDMC.
+- Host Python 3 with venv and ensurepip. The first managed install needs access to PyPI or a local wheel directory via `PIP_FIND_LINKS`.
 - For Flatpak EDMC, permission to launch the renderer on the host via `flatpak-spawn --host` (access to the `org.freedesktop.Flatpak` session-bus service). The host interpreter must be able to read the plugin directory and write to the adjacent `edmo-vr` directory.
 
-The required OpenXR headers, including `openxr_loader_negotiation.h`, are bundled from [Khronos OpenXR-SDK 1.1.43](third_party/openxr/README.md). Installation does not require a system OpenXR SDK or a network download. The OpenXR backend still needs a working OpenXR loader and runtime.
+The required OpenXR headers, including `openxr_loader_negotiation.h`, are bundled from [Khronos OpenXR-SDK 1.1.43](third_party/openxr/README.md). Neither backend needs a system VR SDK. The OpenVR loader is built from bundled source. The OpenXR backend still needs a working OpenXR loader and runtime.
+
+### Host packages
+
+Run the common command for your distribution and the command for each selected backend. Only the package manager needs elevated privileges. The installer prints suggestions if checks fail.
+
+```sh
+# Ubuntu 24.04 / Debian
+sudo apt install build-essential cmake nlohmann-json3-dev python3-venv libgl1 libegl1 libxkbcommon0 libglib2.0-0 libdbus-1-3 libfontconfig1 fonts-dejavu-core unzip
+sudo apt install libvulkan-dev           # OpenXR
+sudo apt install libglfw3-dev libgl-dev  # OpenVR
+
+# Arch Linux
+sudo pacman -S --needed base-devel cmake nlohmann-json python libglvnd libxkbcommon glib2 dbus fontconfig ttf-dejavu unzip
+sudo pacman -S --needed vulkan-headers vulkan-icd-loader  # OpenXR
+sudo pacman -S --needed glfw                              # OpenVR
+
+# Fedora
+sudo dnf install gcc-c++ make cmake json-devel python3 python3-pip libglvnd-glx libglvnd-egl libxkbcommon glib2 dbus-libs fontconfig dejavu-sans-fonts unzip
+sudo dnf install vulkan-headers vulkan-loader-devel  # OpenXR
+sudo dnf install glfw-devel libglvnd-devel           # OpenVR
+```
 
 ## Install
 
-From the checkout, run one of the following. Close EDMC and Elite before updating.
+Install and enable EDMCModernOverlay first. Close EDMC and Elite, then run one command from the extracted ZIP or checkout.
 
 ```sh
 ./install.sh --edmc native
@@ -169,6 +176,20 @@ From the checkout, run one of the following. Close EDMC and Elite before updatin
 ```
 
 The default prefix is $XDG_DATA_HOME/ModernOverlayVR (normally ~/.local/share/ModernOverlayVR). With no arguments the installer selects the existing Flatpak plugins directory if present, otherwise the native XDG data directory. If both exist, choose explicitly. For a custom EDMC setup, use the plugins directory shown in EDMC settings. Repeat the backend and any custom Python options when updating. A dual installation defaults to OpenXR and remembers the selection in `edmo-vr/backend` separately from display settings. Display settings and frame files live in edmo-vr alongside the plugins directory.
+
+### Renderer Python and upgrades
+
+The installer creates `<prefix>/venv` and installs the pinned PySide6 Essentials and Shiboken wheels from `requirements.txt`. It reuses matching environments offline. EDMCModernOverlay 0.9.2 supplies the legacy processor, store, vector renderer and viewport helpers. Those imports need only the Python standard library. The installer checks shared libraries and renders text and vectors with the selected interpreter before replacing files. No running EDMC session or headset is needed.
+
+For a self-managed environment, append `--python /absolute/path/to/venv/bin/python` on every install. This skips all Python package installation. If you manually created `<prefix>/venv` for v0.2.0, keep using that option. The installer leaves unmarked environments alone.
+
+If the renderer exits, check `edmo-vr/renderer.log` next to `plugins` for the interpreter, import traceback or Qt startup error. To repeat the test from the extracted directory, substitute your EDMC plugins path and selected Python below.
+
+```sh
+EDMO_PLUGINS="/absolute/path/to/plugins" ~/.local/share/ModernOverlayVR/venv/bin/python -E -B renderer/modern.py --smoke-test
+```
+
+A successful `overlay-test` response confirms that the broadcaster accepted the payload. Check the renderer log for a connection and verify the image in the headset separately.
 
 ## Launch with OpenXR
 
@@ -216,11 +237,11 @@ Close Elite and EDMC. Remove the ModernOverlayVR wrapper from your Steam launch 
 ./uninstall.sh --prefix "/absolute/install directory"
 ```
 
-The script uses the plugin path recorded in the selected installation prefix, including native EDMC, Flatpak, and custom paths. It removes the installed layer, SteamVR helper, launcher wrapper, calibration tool, and plugin files. EDMCModernOverlay, other plugins, and the `edmo-vr` directory (including display settings and renderer logs) are preserved. Installations made before `plugins-path` was recorded need to be updated with the original installer options before using this script.
+The script uses the plugin path recorded in the selected installation prefix, including native EDMC, Flatpak, and custom paths. It removes the installed layer, SteamVR helper, launcher wrapper, calibration tool, plugin files and installer-managed venv. User-managed Python environments are preserved. EDMCModernOverlay, other plugins, and the `edmo-vr` directory (including display settings and renderer logs) are preserved. Installations made before `plugins-path` was recorded need to be updated with the original installer options before using this script.
 
 ## Build and test
 
-For both backends, add `-DEDMO_BUILD_OPENVR=ON` to the configure command. The OpenGL texture test needs a display. Run `sh tests/install.sh` to check all three installer modes, wrapper selection and removal in temporary directories.
+For both backends, add `-DEDMO_BUILD_OPENVR=ON` to the configure command. The OpenGL texture test needs a display. Run `EDMO_SOURCE=/absolute/path/to/EDMCModernOverlay sh tests/install.sh` to check all three installer modes, wrapper selection and removal in temporary directories.
 
 ```sh
 cmake -S . -B build

@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Existing release tag (e.g. v0.2.0)
+        description: Existing release tag (e.g. v0.2.1)
         required: true
         type: string
 
@@ -36,7 +36,7 @@ jobs:
           base="ModernOverlayVR-$RELEASE_TAG"
           git archive --format=zip --prefix="$base/" --output="$base.zip" HEAD
           unzip -tq "$base.zip"
-          for file in install.sh uninstall.sh README.md RELEASE_NOTES.md edmc/load.py openvr/main.cpp openvr/managed.hpp \
+          for file in install.sh uninstall.sh scripts/install.py requirements.txt renderer/modern.py renderer/channel.py README.md RELEASE_NOTES.md edmc/load.py openvr/main.cpp openvr/managed.hpp \
               third_party/openvr/headers/openvr.h third_party/openxr/include/openxr/openxr_loader_negotiation.h; do
             unzip -p "$base.zip" "$base/$file" | cmp - "$file"
           done
@@ -46,20 +46,14 @@ jobs:
           cp RELEASE_NOTES.md release-notes.md
           printf '\nSHA-256: `%s`\n\n[VirusTotal report for the release ZIP](https://www.virustotal.com/gui/file/%s)\n' "$hash" "$hash" >> release-notes.md
 
-      - name: Test the packaged installer and SteamVR build on Ubuntu 24.04
+      - name: Test the packaged installer and both backends on Ubuntu 24.04
         shell: bash
         timeout-minutes: 15
         run: |
           set -euo pipefail
           sudo apt-get update
-          sudo apt-get install -y cmake g++ nlohmann-json3-dev libglfw3-dev libgl-dev libvulkan-dev libgl1-mesa-dri xvfb xauth
-          base="ModernOverlayVR-$RELEASE_TAG"
-          unzip -q "$base.zip" -d "$RUNNER_TEMP"
-          cd "$RUNNER_TEMP/$base"
-          cmake -S . -B build-vr -DEDMO_BUILD_OPENXR=OFF -DEDMO_BUILD_OPENVR=ON -DCMAKE_BUILD_TYPE=Release
-          cmake --build build-vr --parallel 2
-          LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a ctest --test-dir build-vr --output-on-failure
-          sh tests/install.sh
+          sudo apt-get install -y cmake g++ nlohmann-json3-dev libglfw3-dev libgl-dev libegl1 libvulkan-dev libgl1-mesa-dri xvfb xauth python3-venv fonts-dejavu-core libxkbcommon0 libglib2.0-0t64 libdbus-1-3 libfontconfig1 libopenxr-loader1 mesa-vulkan-drivers
+          sh tests/archive.sh "ModernOverlayVR-$RELEASE_TAG.zip"
 
       - name: Scan release ZIP with VirusTotal
         shell: bash

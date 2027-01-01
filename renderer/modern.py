@@ -6,13 +6,28 @@ import sys
 import time
 from pathlib import Path
 
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-from PySide6.QtCore import QPoint, Qt
-from PySide6.QtGui import QColor, QFont, QGuiApplication, QImage, QPainter, QPen
+if __name__ == "__main__":
+    print(f"Renderer starting with {sys.executable} ({sys.version.split()[0]})", flush=True)
+    for key in ("QT_PLUGIN_PATH", "QT_QPA_PLATFORM_PLUGIN_PATH"):
+        os.environ.pop(key, None)
+os.environ["QT_QPA_PLATFORM"] = "offscreen"
+try:
+    from PySide6.QtCore import QPoint, Qt
+    from PySide6.QtGui import QColor, QFont, QGuiApplication, QImage, QPainter, QPen
+except ImportError:
+    print("Qt import failed. Re-run install.sh or check the --python environment and host libraries.",
+          file=sys.stderr, flush=True)
+    raise
 from channel import RESOLUTIONS, DEFAULT_CHANNEL, HEIGHT, WIDTH, Publisher
 
 PLUGIN = Path(os.environ.get("EDMO_PLUGINS", Path(__file__).resolve().parents[2])) / "EDMCModernOverlay"
 sys.dont_write_bytecode = True
+if __name__ == "__main__":
+    print(f"Loading EDMCModernOverlay from {PLUGIN}", flush=True)
+    for name in ("load.py", "overlay_client/legacy_processor.py", "overlay_client/legacy_store.py",
+                 "overlay_client/vector_renderer.py", "overlay_client/viewport_helper.py"):
+        if not (PLUGIN / name).is_file():
+            sys.exit(f"Missing {PLUGIN / name}. Check EDMCModernOverlay 0.9.2 and --plugins.")
 sys.path.insert(0, str(PLUGIN))
 from overlay_client.legacy_processor import process_legacy_payload
 from overlay_client.legacy_store import LegacyItemStore
@@ -197,8 +212,24 @@ async def run(scene, directory):
         await asyncio.gather(watcher, return_exceptions=True)
 
 
+def smoke_test():
+    store = LegacyItemStore()
+    for payload in (dict(type="message", text="VR", x=10, y=10, size="large"),
+                    dict(type="shape", shape="vect", vector=[dict(x=10, y=10), dict(x=90, y=90)])):
+        store.clear()
+        payload.update(event="LegacyOverlay", id="test", ttl=5, color="white")
+        process_legacy_payload(store, payload)
+        store.purge_expired(time.monotonic())
+        if not any(raster(store, 640, 480)[3::4]):
+            sys.exit(f"EDMCModernOverlay {payload['type']} produced no pixels. Check plugin and fonts.")
+    print("Qt offscreen text and vector rendering passed.")
+
+
 def main():
-    app = QGuiApplication(sys.argv)
+    print("Initializing Qt offscreen renderer", flush=True)
+    app = QGuiApplication([])
+    if sys.argv[1:] == ["--smoke-test"]:
+        return smoke_test()
     path = Path(os.environ.get("EDMO_XR_CHANNEL", DEFAULT_CHANNEL))
     scene = Scene(open_channel(path, WIDTH, HEIGHT))
     try:

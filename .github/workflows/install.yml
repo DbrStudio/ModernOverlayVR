@@ -1,0 +1,36 @@
+name: Test release archive
+on: [push, pull_request]
+permissions:
+  contents: read
+
+jobs:
+  install:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ["ubuntu:24.04", "archlinux:base-devel"]
+    container: ${{ matrix.image }}
+    steps:
+      - name: Prepare Ubuntu
+        if: matrix.image == 'ubuntu:24.04'
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            git ca-certificates curl unzip build-essential cmake nlohmann-json3-dev python3-venv \
+            libglfw3-dev libgl-dev libegl1 libvulkan-dev libopenxr-loader1 mesa-vulkan-drivers \
+            libxkbcommon0 libglib2.0-0t64 libdbus-1-3 libfontconfig1 fonts-dejavu-core libgl1-mesa-dri xvfb xauth
+      - name: Prepare Arch
+        if: matrix.image == 'archlinux:base-devel'
+        run: |
+          pacman -Syu --noconfirm --needed git curl unzip cmake nlohmann-json python libglvnd \
+            libxkbcommon glib2 dbus fontconfig ttf-dejavu glfw vulkan-headers vulkan-icd-loader \
+            openxr vulkan-swrast mesa xorg-server-xvfb xorg-xauth
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Package and test all backends
+        run: |
+          base=ModernOverlayVR-v$(awk -F '"' '/^__version__ = / {print $2}' edmc/load.py)
+          git archive --format=zip --prefix="$base/" --output="$base.zip" HEAD
+          sh tests/archive.sh "$base.zip"

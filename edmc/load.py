@@ -9,7 +9,7 @@ from tkinter import messagebox, ttk
 import myNotebook as nb
 import vr_settings as vr
 
-__version__ = "0.2.0"
+__version__ = "0.2.1"
 NAME = "ModernOverlay VR"
 LOG = logging.getLogger("EDMarketConnector.ModernOverlayVR")
 LABELS = dict(anchor="Anchor", shape="Display shape", resolution="Resolution (pixels)",
@@ -21,6 +21,7 @@ available = ("openxr",)
 backend = "openxr"
 executable = None
 process = overlay = None
+renderer_error = ""
 app = monitor = None
 fields = {}
 cancel_preview = None
@@ -59,12 +60,14 @@ def running(child):
 
 
 def sync_children():
-    global process, overlay
+    global process, overlay, renderer_error
     enabled = settings["enabled"]
     if not enabled or backend != "openvr" or not running(overlay):
         stop_child(overlay)
         overlay = None
     if not enabled or not running(process):
+        if enabled and process is not None:
+            LOG.error("Renderer exited with status %s. See %s", process.returncode, data / "renderer.log")
         stop_child(process)
         process = None
     if not enabled:
@@ -72,13 +75,17 @@ def sync_children():
     if process is None:
         env = vr.environment(data, settings)
         env["EDMO_EDMC_MANAGED"] = "1"
+        env["EDMO_PLUGINS"] = str(folder.parent)
         try:
             # A host venv can be outside the Flatpak filesystem. Pass its path verbatim.
             record = folder / "renderer-python"
             python = record.read_text().rstrip("\n") if record.exists() else "/usr/bin/python3"
-            process = launch([python, "-u", str(folder / "renderer/modern.py")],
+            LOG.info("Starting renderer with %s, log %s", python, data / "renderer.log")
+            renderer_error = ""
+            process = launch([python, "-E", "-B", "-u", str(folder / "renderer/modern.py")],
                              env, "renderer.log")
-        except OSError:
+        except (OSError, ValueError) as exc:
+            renderer_error = f"Renderer launch failed: {exc}"
             LOG.exception("Could not start the renderer")
             return
     if backend == "openvr" and overlay is None:
@@ -205,6 +212,10 @@ def plugin_prefs(parent, cmdr, is_beta):
 
     def renderer_status():
         if not running(process):
+            if settings["enabled"] and renderer_error:
+                return renderer_error
+            if process is not None:
+                return f"Renderer exited ({process.returncode}). See edmo-vr/renderer.log"
             return "Renderer stopped"
         if backend == "openvr":
             return "SteamVR helper running" if running(overlay) else "Waiting for SteamVR"
